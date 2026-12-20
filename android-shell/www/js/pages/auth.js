@@ -17,9 +17,9 @@ export function render(container, params) {
   function setMode(next) {
     mode = next;
     const isSignup = mode === 'signup';
-    title.textContent = isSignup ? '회원가입' : '로그인';
-    nicknameField.style.display = isSignup ? 'block' : 'none';
-    consentField.style.display = isSignup ? 'block' : 'none';
+    title.textContent = isSignup ? '반가워요, 함께 달려요' : '다시 달려볼까요?';
+    nicknameField.hidden = !isSignup;
+    consentField.hidden = !isSignup;
     submitBtn.textContent = isSignup ? '가입하기' : '로그인';
     toggleBtn.textContent = isSignup ? '이미 계정이 있으신가요? 로그인' : '계정이 없으신가요? 회원가입';
     errorBox.innerHTML = '';
@@ -27,7 +27,8 @@ export function render(container, params) {
 
   toggleBtn.addEventListener('click', () => setMode(mode === 'login' ? 'signup' : 'login'));
 
-  submitBtn.addEventListener('click', async () => {
+  container.querySelector('#auth-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
     // 연타 방지 — 특히 회원가입은 로그인까지 이어서 두 번 호출이라 더 걸린다. 안 잠그면
     // 연타 시 동시에 두 번 가입 요청이 나가서 하나는 성공하고 하나는 AUTH-101로 실패하는데,
     // 실제로는 성공했는데도 에러 문구가 같이 뜨는 것처럼 보인다.

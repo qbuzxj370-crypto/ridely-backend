@@ -1,6 +1,8 @@
 // 해시 라우터. 페이지 마크업(pages/*.html)을 fetch로 불러와 #app에 넣고,
 // 같은 이름의 js/pages/*.js 모듈의 render(container, params)를 호출한다.
 import { escapeHtml } from './dom.js';
+import { fillIcons } from './icons.js';
+import { toast, closeDialogs } from './ui.js';
 
 const routes = {
   home: { html: 'pages/home.html', mod: './pages/home.js' },
@@ -11,6 +13,17 @@ const routes = {
   riding: { html: 'pages/riding.html', mod: './pages/riding.js' },
   'riding-history': { html: 'pages/riding-history.html', mod: './pages/riding-history.js' },
   mypage: { html: 'pages/mypage.html', mod: './pages/mypage.js' },
+};
+
+// 상단 바 제목. 홈은 지도가 맨 위까지 올라와 상단 바가 없다(base.css).
+const TITLES = {
+  auth: '',
+  'route-plan': '코스 만들기',
+  'route-result': '추천 코스',
+  'saved-routes': '저장한 코스',
+  riding: '어떤 코스로 달릴까요?',
+  'riding-history': '지난 라이딩',
+  mypage: '마이페이지',
 };
 
 const TAB_ROUTES = ['home', 'saved-routes', 'riding', 'mypage'];
@@ -35,31 +48,10 @@ let renderSequence = 0;
 const EXIT_CONFIRM_WINDOW_MS = 2000;
 let lastExitPressAt = 0;
 
-function showExitToast() {
-  let toast = document.getElementById('exit-toast');
-  if (!toast) {
-    toast = document.createElement('div');
-    toast.id = 'exit-toast';
-    toast.className = 'exit-toast';
-    toast.textContent = '한 번 더 누르면 종료됩니다';
-    document.body.appendChild(toast);
-  }
-  toast.classList.add('show');
-  clearTimeout(showExitToast.hideTimer);
-  showExitToast.hideTimer = setTimeout(() => toast.classList.remove('show'), EXIT_CONFIRM_WINDOW_MS);
-}
-
 function parseHash() {
   const raw = window.location.hash.replace(/^#\/?/, '');
   const [route, queryStr] = raw.split('?');
   return { route: route || 'home', params: new URLSearchParams(queryStr || '') };
-}
-
-function playEntryAnimation(screenEl) {
-  if (!screenEl) return;
-  screenEl.style.animation = 'none';
-  void screenEl.offsetWidth; // 애니메이션을 처음부터 다시 재생한다.
-  screenEl.style.animation = '';
 }
 
 async function renderRoute() {
@@ -70,6 +62,9 @@ async function renderRoute() {
   const app = document.getElementById('app');
   const tabViews = document.getElementById('tab-views');
   const pageView = document.getElementById('page-view');
+  closeDialogs();
+  // 화면보다 먼저 바꾼다 — 상단 바 유무가 지도 칸 크기를 정하므로 지도를 만들기 전에 정해져야 한다
+  document.body.dataset.route = routes[route] ? route : 'home';
 
   if (activeTabRoute && activeTabRoute !== route) {
     const prevLifecycle = tabLifecycles.get(activeTabRoute);
@@ -97,6 +92,7 @@ async function renderRoute() {
         const htmlText = await fetch(def.html).then((r) => r.text());
         if (sequence !== renderSequence) { wrapper.remove(); return; }
         wrapper.innerHTML = htmlText;
+        fillIcons(wrapper);
         const mod = await import(def.mod);
         if (sequence !== renderSequence) { wrapper.remove(); return; }
         const lifecycle = mod.render(wrapper, params);
@@ -129,7 +125,6 @@ async function renderRoute() {
     if (wrapper) {
       wrapper.style.display = '';
       activeTabRoute = route;
-      playEntryAnimation(wrapper.firstElementChild);
     }
   } else {
     tabViews.style.display = 'none';
@@ -143,6 +138,7 @@ async function renderRoute() {
       const htmlText = await fetch(def.html).then((r) => r.text());
       if (sequence !== renderSequence) return;
       pageView.innerHTML = htmlText;
+      fillIcons(pageView);
       const mod = await import(def.mod);
       if (sequence !== renderSequence) return;
       const result = mod.render(pageView, params);
@@ -170,7 +166,8 @@ function updateTabbar(route) {
 
 function updateHeaderBack(route) {
   const btn = document.getElementById('header-back-btn');
-  if (btn) btn.style.display = HEADER_BACK_ROUTES.includes(route) ? 'inline-block' : 'none';
+  if (btn) btn.style.display = HEADER_BACK_ROUTES.includes(route) ? 'flex' : 'none';
+  document.getElementById('app-title').textContent = TITLES[route] || '';
 }
 
 /** 해시를 바꾸고 필요하면 직접 렌더한다. 스택은 건드리지 않는다 (뒤로가기 전용 경로) */
@@ -191,15 +188,29 @@ export function navigate(route, queryObj) {
   goToHash(route, queryObj);
 }
 
+/**
+ * 직전 화면으로 돌아간다. navigate()가 아니라 goToHash()를 쓴다 - navigate()를 쓰면 "뒤로 가기"
+ * 자체가 다시 스택에 쌓여서, home<->A를 반복 왕복할 때 스택이 안 비워진다.
+ *
+ * 로그인 화면에서는 홈으로 보낸다 — 직전 화면이 로그인 필수(라이딩 등)면 requireLoginOrRedirect가
+ * 곧바로 다시 로그인으로 튕겨낸다. 스택에 남은 'auth'도 로그인을 마친 뒤엔 돌아갈 곳이 아니라 건너뛴다.
+ */
+function goBack() {
+  const { route } = parseHash();
+  let prev = navStack.pop();
+  while (prev === 'auth' || prev === route) prev = navStack.pop();
+  goToHash(route === 'auth' || !prev ? 'home' : prev);
+}
+
 export function initRouter() {
   window.addEventListener('hashchange', renderRoute);
-  // returnRoute(예: 'riding')로 보내면 아직 로그인 전이라 requireLoginOrRedirect가
-  // 다시 이 화면으로 튕겨낸다 — 헤더 뒤로가기는 항상 홈으로 보낸다.
-  document.getElementById('header-back-btn').addEventListener('click', () => navigate('home'));
+  fillIcons(document);
+  document.getElementById('header-back-btn').addEventListener('click', goBack);
   document.addEventListener(
     'backbutton',
     (e) => {
       e.preventDefault();
+      if (closeDialogs()) return; // 확인 창이 떠 있으면 그것만 닫는다
       const { route } = parseHash();
       if (navStack.length === 0 || route === 'home') {
         const now = Date.now();
@@ -208,13 +219,10 @@ export function initRouter() {
           return;
         }
         lastExitPressAt = now;
-        showExitToast();
+        toast('한 번 더 누르면 종료돼요', EXIT_CONFIRM_WINDOW_MS);
         return;
       }
-      // navigate()가 아니라 goToHash()를 쓴다 - navigate()를 쓰면 "뒤로 가기"
-      // 자체가 다시 스택에 쌓여서, home<->A를 반복 왕복할 때 스택이 안 비워진다.
-      const prevRoute = navStack.pop();
-      goToHash(prevRoute);
+      goBack();
     },
     false
   );

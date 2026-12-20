@@ -1,33 +1,31 @@
-<div class="screen">
-  <div id="riding-idle">
+<div>
+  <div id="riding-idle" class="screen">
     <div id="riding-idle-notice"></div>
-    <div class="card" id="riding-selected-card" style="display:none">
-      <strong>선택된 코스</strong>
-      <div id="riding-selected-summary"></div>
-    </div>
-
-    <div class="card">
-      <strong>저장한 코스에서 선택</strong>
-      <div id="riding-saved-list" style="margin-top:8px">불러오는 중...</div>
-    </div>
-
-    <button class="btn btn-primary" id="riding-start">라이딩 시작</button>
-    <button class="btn btn-outline" id="riding-start-free" style="margin-top:8px">자유 주행으로 시작</button>
-    <button class="btn btn-secondary" id="riding-history-btn" style="margin-top:8px">라이딩 이력 보기</button>
+    <div id="riding-saved-list" role="radiogroup" aria-label="달릴 코스"></div>
+    <button class="btn btn-text" id="riding-history-btn" style="margin-top:8px">지난 라이딩 보기</button>
+    <div class="action-bar"><button class="btn btn-primary" id="riding-start">자유 주행 시작</button></div>
   </div>
-  <div id="riding-active" style="display:none">
-    <div id="riding-map" class="map-box" style="height:320px"></div>
-    <div class="card">
-      <div>거리 <strong id="riding-distance">0.0</strong> km</div>
-      <div>경과 시간 <strong id="riding-elapsed">00:00</strong></div>
-      <div>현재 속도 <strong id="riding-instant-speed">0.0</strong> km/h</div>
-      <div>평균 속도 <strong id="riding-speed">0.0</strong> km/h</div>
+  <div id="riding-active" class="screen-full" hidden>
+    <div class="map-area">
+      <div id="riding-map" class="map-fill"></div>
+      <div class="ride-alerts">
+        <div id="riding-danger-alert" role="alert"></div>
+        <div id="riding-tour-alert" role="status"></div>
+        <div id="riding-alert" role="status"></div>
+        <div id="riding-pause-notice" class="info-banner" hidden>일시중지했어요. 거리와 속도를 기록하지 않아요.</div>
+      </div>
     </div>
-    <div id="riding-pause-notice" class="info-banner" style="display:none">라이딩이 일시중지 중이에요.</div>
-    <div id="riding-danger-alert"></div>
-    <div id="riding-tour-alert"></div>
-    <div id="riding-alert"></div>
-    <button class="btn btn-outline" id="riding-pause">일시중지</button>
-    <button class="btn btn-primary" id="riding-end">라이딩 종료</button>
+    <section class="ride-dash">
+      <div class="ride-speed"><span class="num" id="riding-instant-speed">0.0</span>km/h</div>
+      <div class="ride-stats">
+        <div><span class="num" id="riding-distance">0.00</span>거리 km</div>
+        <div><span class="num" id="riding-elapsed">00:00</span>경과 시간</div>
+        <div><span class="num" id="riding-speed">0.0</span>평균 km/h</div>
+      </div>
+      <div class="ride-controls">
+        <button class="btn" id="riding-end">끝내기</button>
+        <button class="btn btn-primary" id="riding-pause">일시중지</button>
+      </div>
+    </section>
   </div>
 </div>

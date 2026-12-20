@@ -1,24 +1,15 @@
-import { createMap, addMarker, addTourMarker, addMeMarker, relayoutMap } from '../map.js';
-import { escapeHtml } from '../dom.js';
+import { createMap, addPoiMarker, addMeMarker, onMapDragEnd } from '../map.js';
 import { apiFetch } from '../api.js';
-import { buildTourCard } from '../tour-card.js';
+import { icon } from '../icons.js';
+import { buildTourCard, buildPoiCard } from '../tour-card.js';
 import { loadAllInfra, filterNearby } from '../infra-store.js';
 import { getCurrentPosition, describeGeoError } from '../geo.js';
+import { wirePlaceSearch } from '../place-search.js';
+import { POI_TYPES } from '../poi-types.js';
 import { navigate } from '../router.js';
 
 // 여의도한강공원 — 서비스 지역 안이라 확인하기 좋다 (FRONTEND_GUIDE.md 5장).
 const DEFAULT_CENTER = { lat: 37.5265, lng: 126.9339 };
-
-const TYPE_LABELS = {
-  WATER: '급수대',
-  TOILET: '화장실',
-  CERT_CENTER: '인증센터',
-  AIR_PUMP: '공기주입기',
-  REPAIR_SHOP: '수리소',
-  BIKE_STATION: '따릉이',
-  ACCIDENT_ZONE: '사고다발지',
-  TOUR: '관광지',
-};
 
 // TourAPI 관광타입: 12=관광지, 14=문화시설. 음식점(39)은 자전거 정보와 결이 달라 뺀다.
 const TOUR_CONTENT_TYPES = '12,14';
@@ -38,102 +29,126 @@ async function fetchNearbyTours(center, radiusM) {
   }
 }
 
-/** { WATER: 2, TOUR: 1 } → "급수대 2 · 관광지 1" */
-function formatCounts(counts) {
-  return Object.entries(counts)
-    .map(([k, v]) => `${TYPE_LABELS[k] || k} ${v}`)
-    .join(' · ');
-}
-
 export function render(container) {
+  const $ = (sel) => container.querySelector(sel);
   let map = null;
-  let infraMarkers = [];
-  let searchCenterMarker = null;
-  let meMarker = null; // 「내 주변 인프라 보기」로 찍은 내 위치. 다음 「내 주변」 조회 때 지운다
+  let markers = [];
+  let meMarker = null;
   // 인프라·관광지 두 요청이 나가므로 검색을 연달아 누르면 늦게 온 옛 응답이 새 결과를 덮을
   // 수 있다. 가장 최근 검색의 응답만 화면에 반영한다.
   let searchSeq = 0;
+  // 지금 지도에 보이는 결과의 기준점. 칩이나 반경을 바꾸면 같은 기준으로 다시 찾는다.
+  // ⚠️ source가 'me'인 좌표는 기기 GPS다 — 절대 서버 요청에 싣지 않고 폰 안에서만 거른다
+  // (docs/shared/0918/LOCATION_PRIVACY_ARCHITECTURE.md).
+  let origin = { source: 'map', ...DEFAULT_CENTER };
 
-  container.querySelector('#home-tour-close').addEventListener('click', hideTourDetail);
+  const chipsEl = $('#home-type-checks');
+  const statusEl = $('#infra-summary-body');
+  const researchBtn = $('#home-infra-search');
+  const placeSheet = $('#home-place');
 
-  // location.hash를 직접 바꾸면(예전 onclick 방식) navigate()를 안 거쳐서 navStack에 'home'이
-  // 안 쌓인다 — 그러면 코스 추천 화면엔 탭바도 헤더 뒤로가기도 없어서(둘 다 route-plan을 목록에
-  // 안 넣었다) 메인으로 돌아갈 방법이 하드웨어 뒤로가기뿐인데, 그마저 navStack이 비어 있어 "한 번
-  // 더 누르면 종료" 취급을 받는다. navigate()를 써서 스택에 쌓는다.
-  container.querySelector('#home-route-plan-btn').addEventListener('click', () => navigate('route-plan'));
+  chipsEl.innerHTML = Object.entries(POI_TYPES).map(([key, t]) => `
+    <label class="chip" style="--chip-color:${t.textColor || t.color}">
+      <input type="checkbox" value="${key}" checked><span>${icon(key)}${t.label}<b></b></span>
+    </label>`).join('');
 
-  initMap(container).then((m) => {
-    map = m;
-    if (map) searchInfra(container, map, DEFAULT_CENTER);
-  });
+  const say = (text) => { statusEl.textContent = text; };
+  const radiusM = () => parseInt($('#home-radius').value, 10) || 1000;
+  const checkedTypes = () => Array.from(chipsEl.querySelectorAll('input:checked')).map((el) => el.value);
 
-  wireLocationSearch(container, () => map, (nextMap) => { map = nextMap; }, (marker) => {
-    if (searchCenterMarker) searchCenterMarker.setMap(null);
-    searchCenterMarker = marker;
-  });
+  function setCounts(counts) {
+    chipsEl.querySelectorAll('input').forEach((el) => {
+      const n = counts && el.checked ? counts[el.value] || 0 : '';
+      el.parentElement.querySelector('b').textContent = n;
+    });
+  }
 
-  container.querySelector('#home-near-me').addEventListener('click', () => showNearMe(container));
+  function clearMarkers() {
+    markers.forEach((m) => m.setMap(null));
+    markers = [];
+  }
 
-  container.querySelector('#home-infra-search').addEventListener('click', () => {
+  function showPlace(typeKey, card) {
+    const type = $('#home-place-type');
+    type.textContent = POI_TYPES[typeKey] ? POI_TYPES[typeKey].label : '장소';
+    type.className = typeKey === 'TOUR' ? 'badge badge-tour' : typeKey === 'ACCIDENT_ZONE' ? 'badge badge-danger' : 'badge';
+    $('#home-place-body').replaceChildren(card);
+    placeSheet.hidden = false;
+    placeSheet.scrollTop = 0;
+  }
+  const hidePlace = () => { placeSheet.hidden = true; };
+
+  function plotInfra(item, typeKey) {
+    markers.push(addPoiMarker(map, item.lat, item.lng, item.name || '', typeKey,
+      () => showPlace(typeKey, buildPoiCard(item, POI_TYPES[typeKey]?.label))));
+  }
+
+  /** 지도에서 고른 지점 주변을 서버에서 찾는다 */
+  async function searchAround(center) {
     if (!map) return;
-    const center = map.getCenter();
-    searchInfra(container, map, { lat: center.getLat(), lng: center.getLng() });
-  });
+    origin = { source: 'map', ...center };
+    researchBtn.hidden = true;
+    const selected = checkedTypes();
+    const types = selected.filter((t) => t !== 'TOUR');
+    const includeTours = selected.includes('TOUR');
+    const seq = ++searchSeq;
+    // 인프라 종류를 하나도 안 보내면 서버가 「미지정=전체」로 받는다 — 요청 없이 안내만 한다.
+    if (!selected.length) {
+      clearMarkers();
+      setCounts(null);
+      say('보고 싶은 시설을 골라주세요');
+      return;
+    }
+    say('시설을 찾고 있어요');
 
-  function clearInfraMarkers() {
-    infraMarkers.forEach((m) => m.setMap(null));
-    infraMarkers = [];
-  }
+    // 두 요청은 서로 독립이다 — 한쪽이 실패해도 다른 쪽 결과는 그대로 보여준다.
+    const r = radiusM();
+    const [infra, tours] = await Promise.allSettled([
+      types.length ? apiFetch(`/pois/nearby?lat=${center.lat}&lng=${center.lng}&radiusM=${r}&types=${types.join(',')}`) : null,
+      includeTours ? fetchNearbyTours(center, r) : null,
+    ]);
+    if (seq !== searchSeq) return;
 
-  function showTourDetail(tour) {
-    const box = container.querySelector('#home-tour-detail');
-    const body = container.querySelector('#home-tour-body');
-    if (!box || !body) return;
-    // /tours/nearby의 항목은 상세 조회와 같은 TourAttractionDTO(개요까지 포함)라
-    // GET /tours/{id}를 다시 부르지 않고 목록 데이터로 바로 카드를 그린다.
-    body.replaceChildren(buildTourCard(tour));
-    box.style.display = 'block';
-  }
+    const infraFailed = infra.status === 'rejected';
+    const toursFailed = tours.status === 'rejected';
+    if ((!types.length || infraFailed) && (!includeTours || toursFailed)) {
+      const reason = infraFailed ? infra.reason : tours.reason;
+      say(`시설을 불러오지 못했어요. ${(reason && reason.message) || ''}`);
+      // 실패했을 때 다시 시도할 버튼이 없으면 막힌다
+      researchBtn.hidden = false;
+      return;
+    }
 
-  function hideTourDetail() {
-    const box = container.querySelector('#home-tour-detail');
-    if (box) box.style.display = 'none';
+    clearMarkers();
+    hidePlace();
+    const counts = {};
+    const infraItems = (!infraFailed && infra.value && infra.value.items) || [];
+    infraItems.forEach((item) => {
+      const key = item.type === 'ROUTE_FACILITY' ? item.facilityType : item.type;
+      counts[key] = (counts[key] || 0) + 1;
+      plotInfra(item, key);
+    });
+    const tourItems = (!toursFailed && tours.value && tours.value.items) || [];
+    tourItems.forEach((tour) => {
+      counts.TOUR = (counts.TOUR || 0) + 1;
+      // /tours/nearby의 항목은 상세 조회와 같은 DTO(개요까지 포함)라 다시 요청하지 않는다
+      markers.push(addPoiMarker(map, tour.lat, tour.lng, tour.title, 'TOUR', () => showPlace('TOUR', buildTourCard(tour))));
+    });
+    setCounts(counts);
+    if (infraFailed) say('시설은 불러오지 못하고 관광지만 표시했어요');
+    else if (toursFailed) say('관광지는 불러오지 못했어요');
+    else say(markers.length ? '' : '이 근처엔 없어요. 반경을 넓혀보세요.');
   }
 
   /**
-   * 「내 주변 인프라 보기」 — 기기 GPS 주변의 시설을 보여준다.
-   *
-   * <b>내 위치는 서버로 나가지 않는다.</b> 서버에는 「전부 주세요」(GET /pois/all, 파라미터
-   * 없음)만 묻고, 받은 목록을 폰에 저장한 뒤 GPS와의 거리를 이 안에서 계산해 반경으로 거른다
-   * (js/infra-store.js, docs/shared/0919/NEARBY_INFRA_LOCAL_PLAN.md). 기존 「이 위치 주변
-   * 검색」은 지도 중심을 서버에 보내는 다른 기능이라 그대로 둔다.
-   *
-   * 관광지는 여기 포함하지 않는다 — 관광지 목록은 서버 반경 조회로만 받을 수 있어서(개요가 길어
-   * 전체 조회가 없다) 지도 중심 검색 쪽에서 본다.
+   * 내 주변 시설. <b>내 위치는 서버로 나가지 않는다.</b> 서버에는 「전부 주세요」(GET /pois/all,
+   * 파라미터 없음)만 묻고 GPS와의 거리는 폰 안에서 계산한다(js/infra-store.js,
+   * docs/shared/0919/NEARBY_INFRA_LOCAL_PLAN.md). 관광지는 서버 반경 조회로만 받을 수 있어 빠진다.
    */
-  async function showNearMe(cont) {
-    const summaryEl = cont.querySelector('#infra-summary-body');
-    if (!summaryEl) return;
-    const say = (text) => {
-      summaryEl.textContent = text;
-      summaryEl.classList.add('empty-state');
-    };
-
-    if (!map) {
-      say('지도를 불러오지 못해 표시할 수 없어요');
-      return;
-    }
-    // 입력란의 min/max는 직접 타이핑한 값을 막지 못한다 — 0이나 음수, 5000 초과를 화면 안내(100~5000)에 맞춘다
-    const radiusM = Math.max(100, Math.min(parseInt(cont.querySelector('#home-radius').value, 10) || 1000, 5000));
-    const types = Array.from(cont.querySelectorAll('.home-type:checked')).map((el) => el.value);
-    if (!types.length) {
-      say('표시할 인프라 종류를 하나 이상 선택해주세요');
-      return;
-    }
-
-    // 지도 중심 검색과 결과가 섞이지 않게 진행 중인 검색을 무효로 만든다
+  async function showNearMe() {
+    if (!map) return;
     const seq = ++searchSeq;
-    say('내 위치를 확인하는 중...');
+    say('내 위치를 찾고 있어요');
     let position;
     try {
       position = await getCurrentPosition();
@@ -142,156 +157,91 @@ export function render(container) {
       return;
     }
     if (seq !== searchSeq) return;
+    origin = { source: 'me', lat: position.coords.latitude, lng: position.coords.longitude };
+    if (meMarker) meMarker.setMap(null);
+    meMarker = addMeMarker(map, origin.lat, origin.lng);
+    map.setCenter(new kakao.maps.LatLng(origin.lat, origin.lng));
+    await filterAroundMe();
+  }
 
-    say('주변 인프라를 불러오는 중...');
+  async function filterAroundMe() {
+    const seq = ++searchSeq;
+    researchBtn.hidden = true;
+    const selected = checkedTypes();
+    const types = selected.filter((t) => t !== 'TOUR');
+    if (!types.length) {
+      clearMarkers();
+      setCounts(null);
+      say(selected.length ? '관광지는 지도를 움직여 「이 지역에서 찾기」로 볼 수 있어요' : '보고 싶은 시설을 골라주세요');
+      return;
+    }
+    say('시설을 찾고 있어요');
     let all;
     try {
       all = await loadAllInfra();
     } catch (e) {
-      if (seq === searchSeq) say('인프라 정보를 불러오지 못했어요 (' + ((e && e.message) || '오류') + ')');
+      if (seq === searchSeq) say(`시설을 불러오지 못했어요. ${(e && e.message) || ''}`);
       return;
     }
     if (seq !== searchSeq) return;
 
-    const { latitude: lat, longitude: lng } = position.coords;
-    const nearby = filterNearby(all.items, lat, lng, radiusM, types);
-
-    clearInfraMarkers();
-    hideTourDetail();
-    if (meMarker) meMarker.setMap(null);
-    meMarker = addMeMarker(map, lat, lng);
-
+    clearMarkers();
+    hidePlace();
     const counts = {};
-    nearby.forEach((item) => {
+    filterNearby(all.items, origin.lat, origin.lng, radiusM(), types).forEach((item) => {
       counts[item.typeKey] = (counts[item.typeKey] || 0) + 1;
-      infraMarkers.push(addMarker(map, item.lat, item.lng,
-        `${TYPE_LABELS[item.typeKey] || item.typeKey} · ${item.name || ''} (${item.distanceM}m)`));
+      plotInfra(item, item.typeKey);
     });
-    map.setCenter(new kakao.maps.LatLng(lat, lng));
-
-    const label = formatCounts(counts);
-    const staleNote = all.stale ? ' (서버에 연결하지 못해 저장해둔 목록을 썼어요)' : '';
-    summaryEl.textContent = label
-      ? `내 위치 반경 ${radiusM}m — ${label}${staleNote}`
-      : `내 위치 반경 ${radiusM}m 안에 표시할 인프라가 없어요 (서비스 지역은 한강 서울 구간이에요)${staleNote}`;
-    summaryEl.classList.remove('empty-state');
+    setCounts(counts);
+    // 관광지는 이 방식으로 조회하지 않는다 — 0으로 적으면 「없다」는 뜻이 되므로 비워 둔다
+    const tourChip = chipsEl.querySelector('input[value="TOUR"]');
+    tourChip.parentElement.querySelector('b').textContent = '';
+    if (!markers.length) say('내 주변엔 없어요. 서비스 지역은 한강 서울 구간이에요.');
+    else say(all.stale ? '서버에 연결하지 못해 저장해둔 목록을 보여드려요' : '');
   }
 
-  async function searchInfra(cont, mapInstance, center) {
-    const summaryEl = cont.querySelector('#infra-summary-body');
-    // 홈 탭이 숨겨진 동안에도 첫 지도 로딩의 응답이 도착할 수 있다.
-    if (!summaryEl) return;
-    const radiusM = parseInt(cont.querySelector('#home-radius').value, 10) || 1000;
-    const types = Array.from(cont.querySelectorAll('.home-type:checked')).map((el) => el.value);
-    const includeTours = cont.querySelector('#home-tour').checked;
-
-    // 예전엔 인프라 종류를 전부 끄면 서버가 「미지정=전체」로 받아 전 종류를 돌려줬다. 관광지
-    // 체크박스가 생기면서 「관광지만」이 정상 선택이 됐으므로, 종류를 안 고른 상태는 요청 없이
-    // 안내만 한다.
-    if (!types.length && !includeTours) {
-      summaryEl.textContent = '표시할 종류를 하나 이상 선택해주세요';
-      summaryEl.classList.add('empty-state');
-      return;
-    }
-
-    const seq = ++searchSeq;
-    summaryEl.textContent = '불러오는 중...';
-    summaryEl.classList.add('empty-state');
-
-    // 두 요청은 서로 독립이다 — 한쪽이 실패해도 다른 쪽 결과는 그대로 보여준다.
-    const infraRequest = types.length
-      ? apiFetch(`/pois/nearby?lat=${center.lat}&lng=${center.lng}&radiusM=${radiusM}&types=${types.join(',')}`)
-      : Promise.resolve(null);
-    const tourRequest = includeTours ? fetchNearbyTours(center, radiusM) : Promise.resolve(null);
-    const [infra, tours] = await Promise.allSettled([infraRequest, tourRequest]);
-    if (seq !== searchSeq) return;
-
-    const infraFailed = types.length > 0 && infra.status === 'rejected';
-    const toursFailed = includeTours && tours.status === 'rejected';
-    if ((!types.length || infraFailed) && (!includeTours || toursFailed)) {
-      const reason = infraFailed ? infra.reason : tours.reason;
-      summaryEl.textContent = '주변 정보를 불러오지 못했어요 (' + ((reason && reason.message) || '오류') + ')';
-      return;
-    }
-
-    clearInfraMarkers();
-    hideTourDetail(); // 이전 검색의 관광지 카드는 새 결과와 무관해진다
-
-    const counts = {};
-    const infraItems = infra.status === 'fulfilled' && infra.value ? infra.value.items || [] : [];
-    infraItems.forEach((item) => {
-      const key = item.type === 'ROUTE_FACILITY' ? item.facilityType : item.type;
-      counts[key] = (counts[key] || 0) + 1;
-      infraMarkers.push(addMarker(mapInstance, item.lat, item.lng, `${TYPE_LABELS[key] || key} · ${item.name || ''}`));
-    });
-
-    const tourItems = tours.status === 'fulfilled' && tours.value ? tours.value.items || [] : [];
-    tourItems.forEach((tour) => {
-      counts.TOUR = (counts.TOUR || 0) + 1;
-      infraMarkers.push(addTourMarker(mapInstance, tour.lat, tour.lng, tour.title, () => showTourDetail(tour)));
-    });
-
-    const label = formatCounts(counts);
-    const notes = [];
-    if (infraFailed) notes.push('인프라는 불러오지 못했어요');
-    if (toursFailed) notes.push('관광지는 불러오지 못했어요');
-    const base = label || `반경 ${radiusM}m 안에 표시할 인프라·관광지가 없어요`;
-    summaryEl.textContent = notes.length ? `${base} (${notes.join(', ')})` : base;
-    summaryEl.classList.remove('empty-state');
-  }
-
-  async function initMap() {
-    try {
-      return await createMap('home-map', DEFAULT_CENTER);
-    } catch (e) {
-      console.error('kakao map load failed', e);
-      const box = container.querySelector('#home-map');
-      if (box) box.outerHTML = `<div class="error-banner">지도를 불러오지 못했어요: ${escapeHtml(e.message)}</div>`;
-      return null;
-    }
-  }
-
-  return { onShow: () => { if (map) relayoutMap(map); } };
-}
-
-/** 장소 검색으로 지도를 이동한다 — route-plan.js의 검색 패턴과 동일 */
-function wireLocationSearch(container, getMap, setMap, setCenterMarker) {
-  const input = container.querySelector('#home-search-query');
-  const btn = container.querySelector('#home-search-btn');
-  const resultsBox = container.querySelector('#home-search-results');
-
-  btn.addEventListener('click', async () => {
-    const query = input.value.trim();
-    if (!query) return;
-    resultsBox.innerHTML = '검색 중...';
-    try {
-      const data = await apiFetch(`/geo/search?query=${encodeURIComponent(query)}`);
-      const items = data.items || data || [];
-      if (!items.length) {
-        resultsBox.innerHTML = '<div class="empty-state">검색 결과가 없어요</div>';
-        return;
-      }
-      resultsBox.innerHTML = '';
-      items.forEach((place) => {
-        const row = document.createElement('div');
-        row.className = 'list-item';
-        row.style.cursor = 'pointer';
-        row.innerHTML = `<span>${escapeHtml(place.placeName)}${place.inServiceArea ? '' : ' <span class="badge badge-danger">지역 밖</span>'}</span>`;
-        row.addEventListener('click', () => {
-          const map = getMap();
-          if (!map) return;
-          const point = new kakao.maps.LatLng(place.lat, place.lng);
-          map.setCenter(point);
-          const marker = new kakao.maps.Marker({ position: point, title: place.placeName });
-          marker.setMap(map);
-          setCenterMarker(marker);
-          resultsBox.innerHTML = '';
-          input.value = place.placeName;
-        });
-        resultsBox.appendChild(row);
-      });
-    } catch (e) {
-      resultsBox.innerHTML = `<div class="error-banner">${escapeHtml(e.message)}</div>`;
-    }
+  const refresh = () => (origin.source === 'me' ? filterAroundMe() : searchAround({ lat: origin.lat, lng: origin.lng }));
+  let refreshTimer = null;
+  chipsEl.addEventListener('change', () => {
+    // 칩을 연달아 끄고 켤 때 매번 서버를 부르지 않는다
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refresh, 350);
   });
+  $('#home-radius').addEventListener('change', refresh);
+  $('#home-near-me').addEventListener('click', showNearMe);
+  $('#home-place-close').addEventListener('click', hidePlace);
+  researchBtn.addEventListener('click', () => {
+    if (!map) return;
+    const c = map.getCenter();
+    searchAround({ lat: c.getLat(), lng: c.getLng() });
+  });
+
+  wirePlaceSearch({
+    form: $('#home-search'),
+    input: $('#home-search-query'),
+    results: $('#home-search-results'),
+    onPick: (place) => {
+      if (!map) return;
+      map.setCenter(new kakao.maps.LatLng(place.lat, place.lng));
+      searchAround({ lat: place.lat, lng: place.lng });
+    },
+  });
+
+  const planBtn = $('#home-route-plan-btn');
+  const pickedKm = () => $('#home-km input:checked').value;
+  $('#home-km').addEventListener('change', () => { planBtn.textContent = `${pickedKm()}km 코스 추천받기`; });
+  // location.hash를 직접 바꾸지 않고 navigate()를 쓴다 — 그래야 뒤로가기 스택에 홈이 쌓인다.
+  planBtn.addEventListener('click', () => navigate('route-plan', { km: pickedKm() }));
+
+  createMap('home-map', DEFAULT_CENTER).then((m) => {
+    map = m;
+    // 확대·축소로는 중심이 그대로라 버튼을 띄우지 않는다. 사용자가 직접 끌어 고른 지점만 서버로 보낸다.
+    onMapDragEnd(map, () => { researchBtn.hidden = false; say(''); });
+    searchAround(DEFAULT_CENTER);
+  }).catch((e) => {
+    console.error('kakao map load failed', e);
+    say('지도를 불러오지 못했어요. 인터넷 연결을 확인하고 앱을 다시 열어주세요.');
+  });
+
+  return {};
 }

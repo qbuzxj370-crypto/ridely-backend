@@ -1,4 +1,4 @@
-import { createMap, addMarker, drawPolyline, drawDangerZonePolygon, fitBounds, panTo } from '../map.js';
+import { createMap, addRouteDot, drawPolyline, drawDangerZonePolygon, fitBounds, panTo } from '../map.js';
 import { apiFetch } from '../api.js';
 import { requireLoginOrRedirect } from '../auth.js';
 import state from '../state.js';
@@ -6,6 +6,9 @@ import { escapeHtml } from '../dom.js';
 import { fetchTourDetail, buildTourCard } from '../tour-card.js';
 import { loadAllInfra } from '../infra-store.js';
 import { navigate } from '../router.js';
+import { intensityLabel } from '../format.js';
+import { icon } from '../icons.js';
+import { toast } from '../ui.js';
 
 // 백엔드 WaypointDTO.type → 배지 라벨. ROUTE_FACILITY는 급수대·화장실·인증센터가 한 종류로
 // 묶여 내려오고 세부 종류 필드가 없어서 「편의시설」로 통칭할 수밖에 없다.
@@ -17,10 +20,11 @@ const WAYPOINT_TYPE_LABELS = {
   BIKE_PARKING: '보관소',
 };
 
-export function render(container) {
+export function render(container, params) {
   const route = state.lastRecommend;
   if (!route) {
-    container.innerHTML = '<div class="screen"><div class="empty-state">추천받은 코스가 없어요. 홈에서 다시 시도해주세요.</div></div>';
+    container.innerHTML = '<div class="screen"><div class="empty-state"><h2>아직 추천받은 코스가 없어요</h2><p>출발지와 거리만 정하면 만들어드려요.</p><button class="btn btn-primary">코스 만들기</button></div></div>';
+    container.querySelector('button').addEventListener('click', () => navigate('route-plan'));
     return;
   }
 
@@ -29,8 +33,9 @@ export function render(container) {
   container.querySelector('#rr-distance').textContent = route.totalDistanceKm;
   container.querySelector('#rr-duration').textContent = route.estimatedDurationMin;
   container.querySelector('#rr-ascent').textContent = route.totalAscentM;
-  container.querySelector('#rr-intensity').textContent = route.intensityLevel;
-  container.querySelector('#rr-next-step').textContent = route.aiNextStepSuggestion || '-';
+  container.querySelector('#rr-intensity').textContent = intensityLabel(route.intensityLevel);
+  container.querySelector('#rr-next-step').textContent = route.aiNextStepSuggestion || '';
+  container.querySelector('#rr-next-card').hidden = !route.aiNextStepSuggestion;
 
   const highlightsEl = container.querySelector('#rr-highlights');
   (route.aiHighlights || []).forEach((h) => {
@@ -41,22 +46,33 @@ export function render(container) {
 
   // FALLBACK이면 "AI 코치"로 보이면 안 된다 — 규칙 기반 표시로 대체 (FRONTEND_GUIDE.md 5장)
   if (route.aiProvider === 'FALLBACK') {
-    container.querySelector('#rr-fallback-badge').style.display = 'inline-block';
+    container.querySelector('#rr-fallback-badge').hidden = false;
+    container.querySelector('#rr-coach-title').textContent = '코스 소개';
   }
 
   const dangerZones = route.passingDangerZones || [];
   if (dangerZones.length > 0) {
-    container.querySelector('#rr-danger-card').style.display = 'block';
+    container.querySelector('#rr-danger-card').hidden = false;
     container.querySelector('#rr-danger-alert').textContent = route.aiDangerZoneAlert || '경로 중 사고다발지 구간을 지납니다.';
   }
 
   // 목록 클릭이 지도를 옮기려면 지도 객체가 필요한데, 카카오 SDK를 처음 불러오는 동안은
   // 아직 없다. 그 사이의 클릭은 지도 이동만 건너뛰고 목록은 그대로 동작한다.
   let map = null;
-  renderWaypoints(container, route.waypoints || [], () => map);
-  initMap(container, route, dangerZones).then((m) => { map = m || null; });
+  const waypoints = orderWaypoints(route.waypoints || []);
+  const openWaypoint = renderWaypoints(container, waypoints, () => map);
+  initMap(container, route, waypoints, dangerZones, openWaypoint).then((m) => { map = m || null; });
 
-  container.querySelector('#rr-save').addEventListener('click', () => saveRoute(route));
+  const saveBtn = container.querySelector('#rr-save');
+  saveBtn.hidden = params.get('saved') === '1'; // 저장한 코스 목록에서 열었으면 또 저장할 일이 없다
+  saveBtn.addEventListener('click', () => saveRoute(route, saveBtn));
+  container.querySelector('#rr-ride').addEventListener('click', () => navigate('riding'));
+}
+
+/** 코스 진행 순서(출발점 기준 거리)로 정렬한다. 거리가 없는 항목은 맨 뒤로 */
+function orderWaypoints(waypoints) {
+  const at = (wp) => (wp.distanceFromStartKm == null ? Infinity : Number(wp.distanceFromStartKm));
+  return [...waypoints].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
 }
 
 /**
@@ -67,61 +83,38 @@ export function render(container) {
  * reason은 FALLBACK 코스면 항상 비고, 아닐 때도 비어 있을 수 있어서 없으면 그 줄만 뺀다.
  */
 function renderWaypoints(container, waypoints, getMap) {
-  if (!waypoints.length) return;
-
   const listEl = container.querySelector('#rr-waypoints');
   let openSheet = null;
-  // 코스 진행 순서(출발점 기준 거리)로 보여준다. 거리가 없는 항목은 맨 뒤로.
-  const ordered = [...waypoints].sort((a, b) => {
-    const da = a.distanceFromStartKm == null ? Infinity : Number(a.distanceFromStartKm);
-    const db = b.distanceFromStartKm == null ? Infinity : Number(b.distanceFromStartKm);
-    if (da === db) return 0;
-    return da < db ? -1 : 1;
-  });
+  const open = (wp) => {
+    const map = getMap();
+    if (map) panTo(map, wp.lat, wp.lng);
+    if (openSheet) openSheet.remove();
+    openSheet = openWaypointSheet(container, wp);
+  };
 
-  ordered.forEach((wp, index) => {
-    const item = document.createElement('div');
-    item.className = 'wp-item';
-
-    const head = document.createElement('div');
-    head.className = 'wp-head';
-
-    const badge = document.createElement('span');
-    badge.className = wp.type === 'TOUR_ATTRACTION' ? 'badge badge-tour' : 'badge';
-    badge.textContent = WAYPOINT_TYPE_LABELS[wp.type] || '경유지';
-    head.appendChild(badge);
-
-    const name = document.createElement('span');
-    name.className = 'wp-name';
-    name.textContent = wp.name || '';
-    head.appendChild(name);
-
-    if (wp.distanceFromStartKm != null) {
-      const dist = document.createElement('span');
-      dist.className = 'wp-dist';
-      dist.textContent = `${Number(wp.distanceFromStartKm).toFixed(1)}km 지점`;
-      head.appendChild(dist);
-    }
-    item.appendChild(head);
-
-    if (wp.reason) {
-      const reason = document.createElement('p');
-      reason.className = 'wp-reason';
-      reason.textContent = wp.reason;
-      item.appendChild(reason);
-    }
-
-    item.addEventListener('click', () => {
-      const map = getMap();
-      if (map) panTo(map, wp.lat, wp.lng);
-      if (openSheet) openSheet.remove();
-      openSheet = openWaypointSheet(container, wp);
-    });
+  waypoints.forEach((wp, index) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = index === waypoints.length - 1 ? 'wp-item last' : 'wp-item';
+    const add = (parent, tag, className, text) => {
+      const el = document.createElement(tag);
+      el.className = className;
+      el.textContent = text;
+      parent.appendChild(el);
+      return el;
+    };
+    add(item, 'span', `wp-dot route-dot ${wp.type === 'TOUR_ATTRACTION' ? 'tour' : ''}`, index + 1);
+    const head = add(item, 'div', 'wp-head', '');
+    add(head, 'span', 'wp-name', wp.name || '이름 없는 경유지');
+    if (wp.distanceFromStartKm != null) add(head, 'span', 'wp-dist', `${Number(wp.distanceFromStartKm).toFixed(1)}km`);
+    add(item, 'div', 'wp-type', WAYPOINT_TYPE_LABELS[wp.type] || '경유지');
+    if (wp.reason) add(item, 'p', 'wp-reason', wp.reason);
+    item.addEventListener('click', () => open(wp));
     listEl.appendChild(item);
-    item.style.animationDelay = `${Math.min(index, 10) * 40}ms`;
   });
 
-  container.querySelector('#rr-waypoints-card').style.display = 'block';
+  container.querySelector('#rr-waypoints-card').hidden = !waypoints.length;
+  return open;
 }
 
 function showSheetStatus(body, message) {
@@ -237,9 +230,9 @@ function openWaypointSheet(container, wp) {
   }
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'wp-sheet-close';
+  close.className = 'icon-btn wp-sheet-close';
   close.setAttribute('aria-label', '닫기');
-  close.textContent = '×';
+  close.innerHTML = icon('close');
   const dismiss = () => {
     overlay.classList.remove('open');
     setTimeout(() => overlay.remove(), 250); // Match .wp-sheet transition duration.
@@ -286,7 +279,7 @@ function openWaypointSheet(container, wp) {
   return overlay;
 }
 
-async function initMap(container, route, dangerZones) {
+async function initMap(container, route, waypoints, dangerZones, openWaypoint) {
   try {
     const geo = JSON.parse(route.routeGeoJson);
     const coords = geo.coordinates || [];
@@ -296,7 +289,9 @@ async function initMap(container, route, dangerZones) {
     const map = await createMap('rr-map', { lat: firstLat, lng: firstLng, level: 6 });
     drawPolyline(map, coords);
 
-    (route.waypoints || []).forEach((wp) => addMarker(map, wp.lat, wp.lng, wp.name));
+    addRouteDot(map, firstLat, firstLng, '출발', 'start');
+    waypoints.forEach((wp, i) => addRouteDot(map, wp.lat, wp.lng, i + 1,
+      wp.type === 'TOUR_ATTRACTION' ? 'tour' : '', () => openWaypoint(wp)));
     dangerZones.forEach((zone) => {
       if (!zone.polygonGeoJson) return;
       try {
@@ -316,17 +311,21 @@ async function initMap(container, route, dangerZones) {
   }
 }
 
-async function saveRoute(route) {
+async function saveRoute(route, saveBtn) {
   if (!requireLoginOrRedirect('route-result')) return;
+  if (saveBtn.disabled) return;
+  saveBtn.disabled = true;
   try {
     await apiFetch('/saved-routes', {
       method: 'POST',
       auth: true,
       body: { recommendedRouteId: route.recommendedRouteId },
     });
-    alert('저장했어요!');
-    navigate('saved-routes');
+    // 저장하고 바로 달릴 수 있게 이 화면에 머문다
+    saveBtn.lastChild.textContent = '저장됨';
+    toast('코스를 저장했어요');
   } catch (e) {
-    alert('저장하지 못했어요: ' + e.message);
+    saveBtn.disabled = false;
+    toast('저장하지 못했어요. ' + e.message);
   }
 }

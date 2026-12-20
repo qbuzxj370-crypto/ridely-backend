@@ -1,43 +1,51 @@
 <div class="screen">
-  <div id="rp-error"></div>
-
-  <div class="field">
-    <label>출발지</label>
-    <input id="rp-start-query" type="text" placeholder="장소명 검색 (예: 여의도한강공원)">
-    <div style="display:flex; gap:8px; margin-top:6px">
-      <button class="btn btn-secondary" id="rp-start-search">검색</button>
+  <div id="rp-error" role="alert"></div>
+  <div class="plan-route">
+    <div class="field">
+      <i class="plan-stop"></i>
+      <form class="search-box" id="rp-start-form">
+        <input id="rp-start-query" type="text" enterkeyhint="search" autocomplete="off" aria-label="출발지" placeholder="어디서 출발하나요?">
+        <button class="icon-btn" aria-label="출발지 검색" data-icon="search"></button>
+      </form>
+      <div id="rp-start-results" class="place-results"></div>
     </div>
-    <div id="rp-start-results"></div>
-    <div id="rp-start-selected" class="badge" style="display:none; margin-top:6px"></div>
-  </div>
-
-  <div class="field">
-    <label>도착지 (비우면 순환 코스)</label>
-    <input id="rp-end-query" type="text" placeholder="장소명 검색">
-    <button class="btn btn-secondary" id="rp-end-search" style="margin-top:6px">검색</button>
-    <div id="rp-end-results"></div>
-    <div id="rp-end-selected" class="badge" style="display:none; margin-top:6px"></div>
-  </div>
-
-  <div class="field">
-    <label>목표 거리 (km)</label>
-    <input id="rp-distance" type="number" value="10" min="1" max="100" step="0.5">
-  </div>
-
-  <div class="field">
-    <label>우선순위 — 편의 / 운동 / 풍경 (합 1.00으로 자동 보정)</label>
-    <div style="display:flex; gap:8px">
-      <input id="rp-conv" type="number" value="0.50" min="0" max="1" step="0.05">
-      <input id="rp-ex" type="number" value="0.30" min="0" max="1" step="0.05">
-      <input id="rp-sc" type="number" value="0.20" min="0" max="1" step="0.05">
+    <div class="field">
+      <i class="plan-stop end"></i>
+      <form class="search-box" id="rp-end-form">
+        <input id="rp-end-query" type="text" enterkeyhint="search" autocomplete="off" aria-label="도착지" placeholder="비우면 출발지로 돌아와요">
+        <button class="icon-btn" aria-label="도착지 검색" data-icon="search"></button>
+      </form>
+      <div id="rp-end-results" class="place-results"></div>
     </div>
-    <div id="rp-priority-hint" class="badge" style="display:none; margin-top:4px"></div>
   </div>
 
-  <div class="field">
-    <label><input type="checkbox" id="rp-avoid"> 사고다발지 회피</label>
-    <div id="rp-avoid-hint" class="badge" style="display:none; margin-top:4px"></div>
-  </div>
+  <section class="plan-section">
+    <h2>목표 거리</h2>
+    <div class="km-input">
+      <button class="icon-btn" id="rp-km-minus" aria-label="1km 줄이기" data-icon="minus"></button>
+      <label><input id="rp-distance" class="num" type="number" inputmode="decimal" value="10" min="1" max="100" step="0.5" aria-label="목표 거리">km</label>
+      <button class="icon-btn" id="rp-km-plus" aria-label="1km 늘리기" data-icon="plus"></button>
+    </div>
+    <input id="rp-km-range" class="km-range" type="range" min="1" max="60" step="1" value="10" aria-label="목표 거리 조절">
+  </section>
 
-  <button class="btn btn-primary" id="rp-submit">코스 추천 받기</button>
+  <section class="plan-section">
+    <h2>어떤 코스가 좋아요?</h2>
+    <div id="rp-priority"></div>
+  </section>
+
+  <section class="plan-section">
+    <label class="switch-row">
+      <span>사고다발지 피하기<small id="rp-avoid-hint">가능하면 돌아가는 길로 안내해요</small></span>
+      <input type="checkbox" class="switch" id="rp-avoid">
+    </label>
+  </section>
+
+  <div class="action-bar"><button class="btn btn-primary" id="rp-submit">코스 추천받기</button></div>
+
+  <div class="plan-loading" id="rp-loading" role="status" hidden>
+    <svg viewBox="0 0 320 110" aria-hidden="true"><path d="M4 92C60 92 58 20 118 20s56 66 108 66 44-52 90-52"/></svg>
+    <h1>코스를 그리고 있어요</h1>
+    <p>들를 곳을 고르고 길을 잇는 중이에요. 최대 15초 걸려요.</p>
+  </div>
 </div>
