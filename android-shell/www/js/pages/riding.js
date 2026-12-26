@@ -8,6 +8,7 @@ import { newSessionId, saveCompletedSession } from '../ride-storage.js';
 import { haversineM, describeGeoError } from '../geo.js';
 import { intensityLabel, durationLabel, kmLabel } from '../format.js';
 import { icon } from '../icons.js';
+import { isTourWaypoint } from '../poi-types.js';
 import { toast, confirmDialog } from '../ui.js';
 
 // 여의도한강공원 — 추천 코스도 없고 GPS 첫 위치도 아직 없을 때 지도 초기 중심
@@ -499,7 +500,7 @@ export function render(container) {
   }
 
   /**
-   * 코스에 든 관광지(waypoints 중 TOUR_ATTRACTION)에 가까워지면 한 번 알려준다. 사고다발지
+   * 코스에 든 관광지(waypoints 중 isTourWaypoint)에 가까워지면 한 번 알려준다. 사고다발지
    * 경고와 같은 구조지만 슬롯·스타일·집계가 전부 따로다. 판정은 단말에서만 한다 — 서버는
    * 부르지 않고, 위치는 어디로도 나가지 않는다.
    *
@@ -510,7 +511,7 @@ export function render(container) {
     const waypoints = (state.lastRecommend && state.lastRecommend.waypoints) || [];
     const reached = [];
     waypoints.forEach((wp) => {
-      if (wp.type !== 'TOUR_ATTRACTION' || alertedTours.has(wp.id)) return;
+      if (!isTourWaypoint(wp) || alertedTours.has(wp.id)) return;
       if (typeof wp.lat !== 'number' || typeof wp.lng !== 'number') return;
       const d = haversineM(lat, lng, wp.lat, wp.lng);
       if (d <= TOUR_ALERT_DISTANCE_M) {

@@ -21,7 +21,7 @@ import java.math.BigDecimal;
  *
  * JSON 예시:
  * {
- *   "type": "TOUR_ATTRACTION",
+ *   "type": "TOUR",
  *   "id": 12,
  *   "name": "선유도공원",
  *   "lat": 37.5434, "lng": 126.8997,
@@ -37,8 +37,8 @@ public class WaypointDTO {
 
     /**
      * 경유지 종류.
-     * TOUR_ATTRACTION(관광지) / BIKE_STATION(따릉이) / REPAIR_SHOP(수리센터)
-     * / ROUTE_FACILITY(급수대·화장실·인증센터) / BIKE_PARKING(보관소)
+     * TOUR(관광지) / WATER(급수대) / BIKE_STATION(따릉이) / REPAIR_SHOP(수리센터)
+     * 후보 수집기(InfraCandidateCollector, TourCandidateCollector)가 붙인 값이 그대로 나간다.
      *
      * 이 값에 따라 어느 테이블의 id인지가 결정된다.
      */

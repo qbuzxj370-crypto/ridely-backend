@@ -305,7 +305,7 @@ GET /api/v1/tours/nearby?lat=37.5434&lng=126.8997&radiusM=2000&contentTypeIds=12
 GET /api/v1/tours/12
 ```
 
-**추천 응답의 `waypoints` 중 `type`이 `TOUR_ATTRACTION`인 항목의 `id`를 그대로 넣는다.** 목록 조회가 주는 `tourAttractionId`도 같은 값이다.
+**추천 응답의 `waypoints` 중 `type`이 `TOUR`인 항목의 `id`를 그대로 넣는다.** 목록 조회가 주는 `tourAttractionId`도 같은 값이다.
 
 ```json
 {

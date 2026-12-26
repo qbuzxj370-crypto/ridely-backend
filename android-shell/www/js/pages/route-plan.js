@@ -103,7 +103,7 @@ function wireDistance(container, km) {
 
 async function submit(container, bar) {
   const submitBtn = container.querySelector('#rp-submit');
-  // 연타 방지 — 이 요청은 LLM을 불러 최대 15초까지 걸린다. 버튼을 여기서 바로 잠그지 않으면
+  // 연타 방지 — 이 요청은 LLM을 불러 20초 넘게 걸리기도 한다. 버튼을 여기서 바로 잠그지 않으면
   // 응답을 기다리는 동안 여러 번 눌러 같은 요청이 겹쳐 나가고, 서버 스레드가 붙잡힌 채
   // 뒤섞여 타임아웃·연결 오류로 보인다 (실기기에서 실제로 3초에 13번 나간 걸 확인했다).
   if (submitBtn.disabled) return;

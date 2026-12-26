@@ -27,7 +27,7 @@ public interface TourService {
     /**
      * 번호로 관광지 한 건을 조회한다.
      *
-     * 추천 응답의 경유지 중 {@code type}이 {@code TOUR_ATTRACTION}인 항목의 {@code id}가 이 번호다.
+     * 추천 응답의 경유지 중 {@code type}이 {@code TOUR}인 항목의 {@code id}가 이 번호다.
      *
      * @throws kr.ridely.common.BusinessException COMMON-004 (없는 번호)
      */
