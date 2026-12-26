@@ -6,16 +6,19 @@ import { escapeHtml } from '../dom.js';
 import { fetchTourDetail, buildTourCard } from '../tour-card.js';
 import { loadAllInfra } from '../infra-store.js';
 import { navigate } from '../router.js';
-import { intensityLabel } from '../format.js';
+import { intensityLabel, kmLabel } from '../format.js';
+import { isTourWaypoint } from '../poi-types.js';
 import { icon } from '../icons.js';
 import { toast } from '../ui.js';
 
-// 백엔드 WaypointDTO.type → 배지 라벨. ROUTE_FACILITY는 급수대·화장실·인증센터가 한 종류로
-// 묶여 내려오고 세부 종류 필드가 없어서 「편의시설」로 통칭할 수밖에 없다.
+// 백엔드 WaypointDTO.type → 배지 라벨. 지금 서버가 보내는 값은 앞의 네 개다.
+// 아래 셋은 문서에만 있던 이름인데, 섞여 와도 「경유지」로 뭉개지지 않게 남겨둔다.
 const WAYPOINT_TYPE_LABELS = {
-  TOUR_ATTRACTION: '관광지',
+  TOUR: '관광지',
+  WATER: '급수대',
   BIKE_STATION: '따릉이',
   REPAIR_SHOP: '수리센터',
+  TOUR_ATTRACTION: '관광지',
   ROUTE_FACILITY: '편의시설',
   BIKE_PARKING: '보관소',
 };
@@ -30,7 +33,7 @@ export function render(container, params) {
 
   container.querySelector('#rr-title').textContent = route.aiTitle || `${route.totalDistanceKm}km 라이딩 코스`;
   container.querySelector('#rr-comment').textContent = route.aiCoachComment || '';
-  container.querySelector('#rr-distance').textContent = route.totalDistanceKm;
+  container.querySelector('#rr-distance').textContent = kmLabel(route.totalDistanceKm);
   container.querySelector('#rr-duration').textContent = route.estimatedDurationMin;
   container.querySelector('#rr-ascent').textContent = route.totalAscentM;
   container.querySelector('#rr-intensity').textContent = intensityLabel(route.intensityLevel);
@@ -103,7 +106,7 @@ function renderWaypoints(container, waypoints, getMap) {
       parent.appendChild(el);
       return el;
     };
-    add(item, 'span', `wp-dot route-dot ${wp.type === 'TOUR_ATTRACTION' ? 'tour' : ''}`, index + 1);
+    add(item, 'span', `wp-dot route-dot ${isTourWaypoint(wp) ? 'tour' : ''}`, index + 1);
     const head = add(item, 'div', 'wp-head', '');
     add(head, 'span', 'wp-name', wp.name || '이름 없는 경유지');
     if (wp.distanceFromStartKm != null) add(head, 'span', 'wp-dist', `${Number(wp.distanceFromStartKm).toFixed(1)}km`);
@@ -155,7 +158,7 @@ function renderInfraDetail(body, wp, item) {
     return;
   }
 
-  if (wp.type === 'ROUTE_FACILITY') {
+  if (item.type === 'ROUTE_FACILITY') {
     const facilityLabels = {
       WATER: '급수대', TOILET: '화장실', CERT_CENTER: '인증센터',
       AIR_PUMP: '공기주입기', ETC: '기타',
@@ -217,7 +220,7 @@ function openWaypointSheet(container, wp) {
   header.className = 'wp-sheet-header';
   const heading = document.createElement('div');
   const badge = document.createElement('span');
-  badge.className = wp.type === 'TOUR_ATTRACTION' ? 'badge badge-tour' : 'badge';
+  badge.className = isTourWaypoint(wp) ? 'badge badge-tour' : 'badge';
   badge.textContent = WAYPOINT_TYPE_LABELS[wp.type] || '경유지';
   const name = document.createElement('h3');
   name.textContent = wp.name || '이름 없는 경유지';
@@ -257,7 +260,7 @@ function openWaypointSheet(container, wp) {
 
   if (wp.id == null) {
     showSheetStatus(body, '추가 정보가 없어요');
-  } else if (wp.type === 'TOUR_ATTRACTION') {
+  } else if (isTourWaypoint(wp)) {
     showSheetLoading(body, '불러오는 중...');
     fetchTourDetail(wp.id).then((tour) => {
       if (overlay.isConnected) body.replaceChildren(buildTourCard(tour));
@@ -268,10 +271,12 @@ function openWaypointSheet(container, wp) {
         : `${e.message || '불러오지 못했어요'} — 다시 눌러 재시도해요`);
     });
   } else {
+    // 급수대는 시설 목록(/pois/all)에서는 ROUTE_FACILITY로 묶여 있다
+    const infraType = wp.type === 'WATER' ? 'ROUTE_FACILITY' : wp.type;
     showSheetLoading(body, '불러오는 중...');
     loadAllInfra().then(({ items }) => {
       if (overlay.isConnected) renderInfraDetail(body, wp,
-        items.find((item) => item.type === wp.type && item.id === wp.id));
+        items.find((item) => item.type === infraType && item.id === wp.id));
     }).catch(() => {
       if (overlay.isConnected) showSheetStatus(body, '추가 정보를 불러오지 못했어요');
     });
@@ -291,7 +296,7 @@ async function initMap(container, route, waypoints, dangerZones, openWaypoint) {
 
     addRouteDot(map, firstLat, firstLng, '출발', 'start');
     waypoints.forEach((wp, i) => addRouteDot(map, wp.lat, wp.lng, i + 1,
-      wp.type === 'TOUR_ATTRACTION' ? 'tour' : '', () => openWaypoint(wp)));
+      isTourWaypoint(wp) ? 'tour' : '', () => openWaypoint(wp)));
     dangerZones.forEach((zone) => {
       if (!zone.polygonGeoJson) return;
       try {

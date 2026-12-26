@@ -78,7 +78,7 @@ public class TourController {
 
     @Operation(summary = "관광지 상세 조회",
             description = """
-                    번호로 관광지 한 건을 읽는다. **추천 응답의 `waypoints` 중 `type`이 `TOUR_ATTRACTION`인
+                    번호로 관광지 한 건을 읽는다. **추천 응답의 `waypoints` 중 `type`이 `TOUR`인
                     항목의 `id`를 그대로 넣으면 된다.** 목록 조회(`/tours/nearby`)의 `tourAttractionId`도 같은 값이다.
 
                     사진·주소·전화·개요는 원본에 없는 콘텐츠가 많다. **없으면 응답에서 그 필드가 통째로 빠지므로**
