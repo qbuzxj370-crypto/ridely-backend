@@ -1,11 +1,42 @@
+@font-face { font-family: "Pretendard"; font-weight: 400; font-display: swap; src: url("../fonts/Pretendard-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 600; font-display: swap; src: url("../fonts/Pretendard-SemiBold.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 800; font-display: swap; src: url("../fonts/Pretendard-ExtraBold.subset.woff2") format("woff2"); }
+/* 숫자 전용 — 도로 표지판 계열 글꼴이라 좁은 폭에 크게 넣어도 멀리서 읽힌다 */
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("../fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url("../fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
+
 :root {
   --color-primary: #1E7B6C;
   --color-accent: #FF7A45;
   --color-bg: #F7F9F8;
   --color-surface: #FFFFFF;
   --color-text: #1A1F1E;
-  --color-text-secondary: #6B7674;
+  --color-text-secondary: #56615F;
   --color-danger: #E5484D;
-  --header-height: 52px;
-  --tabbar-height: 60px;
+
+  /* 브랜드 청록·주황에서 명도만 바꾼 값. 새 색상을 들이지 않는다 */
+  --color-ink: #0B2F29;          /* 주행 계기판, 주황 버튼 위 글자 */
+  --color-primary-soft: #E3F0ED;
+  --color-accent-soft: #FFF1EA;
+  --color-accent-text: #A83F15;  /* 흰 바탕 위 주황 글자. accent 그대로는 대비가 2.6:1뿐이다 */
+  --color-danger-text: #B4232A;
+  --color-danger-soft: #FDECEC;
+  --color-line: #DCE4E1;
+  --color-line-strong: #87938F;  /* 입력창 테두리 (흰 바탕 3:1) */
+
+  --font-body: "Pretendard", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-num: "Barlow Condensed", "Pretendard", sans-serif;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 19px;
+  --text-xl: 26px;
+
+  --gutter: 20px;
+  --radius: 12px;
+  --tap: 48px;
+
+  --header-height: 56px;
+  --tabbar-height: 64px;
 }

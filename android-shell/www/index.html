@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="ko">
 <head>
     <meta charset="utf-8">
     <!-- CSP — 실제로 쓰는 도메인만 허용한다 (2026-09-18 좁힘).
@@ -33,17 +33,15 @@
     <link rel="stylesheet" href="css/components.css">
     <title>Ridely</title>
 </head>
-<body>
+<body data-route="home">
     <div id="app-shell">
         <header id="app-header">
-            <span class="app-brand">
-                <img src="img/logo.png" class="app-logo" alt="" aria-hidden="true">
-                <span class="app-title">Ridely</span>
-            </span>
-            <button id="header-back-btn" class="header-back-btn" style="display:none">&lt;</button>
+            <button id="header-back-btn" class="header-back-btn" aria-label="뒤로" data-icon="back" style="display:none"></button>
+            <span id="app-title"></span>
         </header>
         <main id="app"><div id="tab-views"></div><div id="page-view" style="display:none"></div></main>
         <nav id="tabbar">
+            <span id="tab-indicator" class="tab-indicator" aria-hidden="true"></span>
             <button class="tab-btn" data-route="home" onclick="location.hash='#/home'">
                 <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10Z"/>
@@ -53,7 +51,7 @@
             <button class="tab-btn" data-route="saved-routes" onclick="location.hash='#/saved-routes'">
                 <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M6 3h12v18l-6-4-6 4V3Z"/>
-                </svg><span>저장 경로</span>
+                </svg><span>저장</span>
             </button>
             <button class="tab-btn" data-route="riding" onclick="location.hash='#/riding'">
                 <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -67,9 +65,8 @@
                 <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="8" r="4"/>
                     <path d="M4 21a8 8 0 0 1 16 0"/>
-                </svg><span>마이페이지</span>
+                </svg><span>마이</span>
             </button>
-            <span id="tab-indicator" class="tab-indicator" aria-hidden="true"></span>
         </nav>
     </div>
     <script src="cordova.js"></script>

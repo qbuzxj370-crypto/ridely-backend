@@ -1,31 +1,32 @@
 <div class="screen">
-  <div id="rr-map" class="map-box"></div>
-
-  <div class="card">
-    <h3 id="rr-title" style="margin:0 0 8px"></h3>
-    <p id="rr-comment" style="margin:0 0 8px"></p>
-    <ul id="rr-highlights" style="margin:0; padding-left:18px"></ul>
+  <div id="rr-map" class="result-map"></div>
+  <div class="result-head">
+    <div class="badges"><span id="rr-intensity" class="badge"></span><span id="rr-fallback-badge" class="badge" hidden>규칙 기반 코스</span></div>
+    <h1 id="rr-title"></h1>
   </div>
-
-  <div class="card">
-    <div>거리 <strong id="rr-distance"></strong> km · 예상 <strong id="rr-duration"></strong>분 · 누적고도 <strong id="rr-ascent"></strong>m</div>
-    <div style="margin-top:6px"><span id="rr-intensity" class="badge"></span> <span id="rr-fallback-badge" class="badge" style="display:none">규칙 기반 코스</span></div>
+  <div class="stats">
+    <div><strong class="num"><span id="rr-distance"></span><small>km</small></strong>거리</div>
+    <div><strong class="num"><span id="rr-duration"></span><small>분</small></strong>예상 시간</div>
+    <div><strong class="num"><span id="rr-ascent"></span><small>m</small></strong>오르막 합계</div>
   </div>
-
-  <div class="card" id="rr-waypoints-card" style="display:none">
-    <strong>경유지</strong>
-    <div id="rr-waypoints" style="margin-top:4px"></div>
+  <div class="coach">
+    <h2 id="rr-coach-title">코치 Ridely의 한마디</h2>
+    <p id="rr-comment"></p>
+    <ul id="rr-highlights"></ul>
   </div>
-
-  <div class="card" id="rr-danger-card" style="display:none">
-    <strong>⚠️ 사고다발지 안내</strong>
-    <p id="rr-danger-alert" style="margin:6px 0 0"></p>
+  <div class="danger-note" id="rr-danger-card" data-icon="alert" hidden>
+    <div><strong>사고다발지를 지나요</strong><span id="rr-danger-alert"></span></div>
   </div>
-
-  <div class="card">
-    <strong>다음 코스 제안</strong>
-    <p id="rr-next-step" style="margin:6px 0 0"></p>
+  <div class="waypoints" id="rr-waypoints-card" hidden>
+    <h2>가는 길에 들르는 곳</h2>
+    <div id="rr-waypoints" style="margin-top:16px"></div>
   </div>
-
-  <button class="btn btn-primary" id="rr-save">이 코스 저장하기</button>
+  <div class="next-step" id="rr-next-card">
+    <h2>다음엔 이렇게</h2>
+    <p id="rr-next-step"></p>
+  </div>
+  <div class="action-bar">
+    <button class="btn btn-secondary btn-fit" id="rr-save" data-icon="bookmark">저장</button>
+    <button class="btn btn-primary" id="rr-ride">이 코스로 달리기</button>
+  </div>
 </div>

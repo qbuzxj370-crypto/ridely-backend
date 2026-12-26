@@ -1,5 +1,6 @@
 // 관광지 상세 카드. 추천 결과의 경유지 상세와 홈 지도의 관광지 마커 상세가 같은 카드를 쓴다.
 import { apiFetch } from './api.js';
+import { icon } from './icons.js';
 
 // 관광지 정보는 적재 데이터라 세션 안에서 바뀌지 않는다 — 같은 항목을 다시 열 때 서버를 또
 // 부르지 않는다. 동시에 같은 번호를 두 번 요청해도 한 번만 나가게 진행 중인 요청도 공유한다.
@@ -33,10 +34,11 @@ function toPlainText(html) {
   return (doc.body.textContent || '').trim();
 }
 
-function addLine(card, className, text) {
+function addLine(card, className, text, iconName) {
   const el = document.createElement('div');
   el.className = className;
-  el.textContent = text;
+  if (iconName) el.innerHTML = icon(iconName);
+  el.append(text); // 문자열 append는 텍스트 노드라 HTML로 해석되지 않는다
   card.appendChild(el);
 }
 
@@ -67,8 +69,8 @@ export function buildTourCard(tour) {
   if (tour.title) addLine(card, 'tour-card-title', toPlainText(tour.title));
 
   const address = [tour.addr1, tour.addr2].filter(Boolean).map(toPlainText).join(' ').trim();
-  if (address) addLine(card, 'tour-card-meta', `📍 ${address}`);
-  if (tour.tel) addLine(card, 'tour-card-meta', `📞 ${toPlainText(tour.tel)}`);
+  if (address) addLine(card, 'tour-card-meta', address, 'pin');
+  if (tour.tel) addLine(card, 'tour-card-meta', toPlainText(tour.tel), 'phone');
 
   if (tour.overview) {
     const overview = toPlainText(tour.overview);
@@ -78,5 +80,18 @@ export function buildTourCard(tour) {
   // 표시할 필드가 하나도 없는 콘텐츠도 있다 — 빈 상자가 펼쳐지지 않게 한 줄 안내를 둔다
   if (!card.hasChildNodes()) addLine(card, 'tour-card-meta', '자세한 정보가 아직 없어요');
 
+  return card;
+}
+
+/** 시설(PoiItemDTO) → 카드 요소. 종류마다 채워지는 필드가 달라 있는 값만 보여준다 */
+export function buildPoiCard(item, typeLabel) {
+  const card = document.createElement('div');
+  addLine(card, 'tour-card-title', item.name || typeLabel || '이름 없는 시설');
+  if (item.addr) addLine(card, 'tour-card-meta', item.addr, 'pin');
+  if (item.tel) addLine(card, 'tour-card-meta', item.tel, 'phone');
+  if (item.operatingHours) addLine(card, 'tour-card-meta', `운영 시간 ${item.operatingHours}`);
+  if (item.isFree != null) addLine(card, 'tour-card-meta', item.isFree ? '무료' : '유료');
+  if (item.occurrenceCount != null) addLine(card, 'tour-card-meta', `사고 ${item.occurrenceCount}건`);
+  if (item.distanceM != null) addLine(card, 'tour-card-meta', `${item.distanceM}m 거리`);
   return card;
 }
